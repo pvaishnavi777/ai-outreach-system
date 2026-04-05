@@ -6,7 +6,7 @@ const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'fitness_city_ai',
+  database: process.env.DB_NAME || 'ai_outreach',
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0
@@ -36,6 +36,13 @@ const initDb = async () => {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       )
     `);
+
+    // In case the leads table already exists without the company column:
+    try {
+      await connection.query('ALTER TABLE leads ADD COLUMN company VARCHAR(255)');
+    } catch (e) {
+      // Column already exists, safe to ignore
+    }
 
     await connection.query(`
       CREATE TABLE IF NOT EXISTS campaigns (

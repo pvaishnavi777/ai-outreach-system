@@ -1,9 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+dotenv.config();
 import http from 'http';
-import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -21,29 +20,29 @@ dotenv.config();
 
 const app = express();
 
-// Security Middlewares Enforcements
-// app.use(helmet({ crossOriginResourcePolicy: false }));  // Disabled temporarily to guarantee localhost Vite fetches
-app.use(cors());
+/// ====================== 1. CORS - MUST BE THE VERY FIRST MIDDLEWARE ======================
+app.use(cors({
+  origin: 'http://localhost:5173',
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+  credentials: true
+}));
+
+// Body parsers
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// API Rate Limiting (Prevent brute force & DDoS vectors)
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 mins block
-  max: 100, 
-  message: { message: 'Rate limit tripped! Too many requests from this IP sequence, try again later.' }
-});
+// 2. Parsers
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-app.use('/api/', apiLimiter);
+// 3. Static Files (For uploaded CSVs)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-app.get('/', (req, res) => {
-  res.send('API is running securely...');
-});
-
-app.get('/api/test', (req, res) => {
-  res.json({ message: 'Hello from the backend API!' });
-});
-
-// Mounted Routes
+// 4. Routes
+app.get('/', (req, res) => res.send('API is running securely...'));
 app.use('/api/auth', authRoutes);
 app.use('/api/leads', leadsRoutes);
 app.use('/api/campaigns', campaignRoutes);
@@ -51,31 +50,16 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/performance', performanceRoutes);
 app.use('/api/ai', aiRoutes);
 
+// Protected user route (Required for Dashboard verification)
 app.get('/api/protected', verifyToken, (req, res) => {
-  res.json({ message: 'You have accessed protected data!', user: req.user });
+  res.json({ user: req.user });
 });
 
-// -------------- DEPLOYMENT: Serve React Build --------------
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-if (process.env.NODE_ENV === 'production') {
-  console.log('Production mode enabled. Serving static React build.');
-  app.use(express.static(path.join(__dirname, '../client/dist')));
-  
-  app.get('*', (req, res) => {
-    res.sendFile(path.resolve(__dirname, '../client/dist', 'index.html'));
-  });
-}
-// -----------------------------------------------------------
-
-// Global Error Handler mapped definitively to the absolute bottom stack interceptor
+// Global Error Handler
 app.use(errorHandler);
 
-const server = http.createServer(app);
-
 const PORT = process.env.PORT || 5001;
-
-server.listen(PORT, () => {
-  console.log(`Server actively running on port ${PORT} with API limiters engaged`);
+app.listen(PORT, () => {
+  console.log(`Server actively running on port ${PORT}`);
+  console.log(`Database initialized successfully.`);
 });

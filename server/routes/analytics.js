@@ -61,4 +61,48 @@ router.get('/chart', async (req, res) => {
   }
 });
 
+// New route to fetch the AI generated messages
+router.get('/recent-messages', async (req, res) => {
+  try {
+    // Using LEFT JOIN ensures messages without a campaign_id (like AI Audits) still show up
+    const [messages] = await db.query(`
+      SELECT m.message, m.status, m.created_at, c.name as campaign_name 
+      FROM messages m
+      LEFT JOIN campaigns c ON m.campaign_id = c.id
+      WHERE m.user_id = ? OR c.user_id = ?
+      ORDER BY m.created_at DESC
+      LIMIT 10
+    `, [req.user.id, req.user.id]);
+
+    res.json(messages);
+  } catch (error) {
+    console.error('Recent Messages Error:', error);
+    res.status(500).json({ message: 'Error loading messages' });
+  }
+});
+// New route to save AI-generated insights and audit problems
+router.post('/save', async (req, res) => {
+  const { dbProblem, dbRecommendation, dbAuditMessage } = req.body;
+  const userId = req.user.id; // Now that the column exists, we can use this!
+
+  try {
+    // 1. Keep your working insights query
+    await db.query(
+      'INSERT INTO insights (company_id, problem, recommendation) VALUES (?, ?, ?)', 
+      [1, dbProblem, dbRecommendation]
+    );
+
+    // 2. Updated messages query with user_id
+    // We explicitly set campaign_id to NULL for these AI Audits
+    await db.query(
+      'INSERT INTO messages (message, status, user_id, campaign_id) VALUES (?, ?, ?, ?)',
+      [dbAuditMessage, 'pending', userId, null]
+    );
+
+    res.status(200).json({ message: "Both tables synced successfully!" });
+  } catch (error) {
+    console.error('Database Error:', error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+});
 export default router;

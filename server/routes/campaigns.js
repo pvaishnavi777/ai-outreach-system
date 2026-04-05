@@ -6,35 +6,34 @@ import sendEmail from '../utils/email.js';
 const router = express.Router();
 router.use(verifyToken);
 
-// GET ALL CAMPAIGNS with detailed status tracking
+// GET ALL CAMPAIGNS - FIXED
 router.get('/', async (req, res) => {
   try {
     const [campaigns] = await db.query(`
-      SELECT 
-        c.*, 
+      SELECT c.*, 
         COUNT(cl.lead_id) AS lead_count,
         SUM(CASE WHEN cl.status = 'sent' THEN 1 ELSE 0 END) AS sent_count,
         SUM(CASE WHEN cl.status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
         SUM(CASE WHEN cl.status = 'pending' THEN 1 ELSE 0 END) AS pending_count
       FROM campaigns c
-      LEFT JOIN campaign_leads cl ON c.id = cl.campaign_id
+      LEFT JOIN campaign_leads cl ON c.id = cl.campaign_id     -- FIXED: changed c.campaign_id → c.id
       WHERE c.user_id = ?
       GROUP BY c.id
       ORDER BY c.created_at DESC
-    `, [req.user.id]);
+    `, [req.user.id]);   // Use actual user id from token, not hardcoded 999
+
     res.json(campaigns);
   } catch (error) {
-    console.error(error);
+    console.error("Campaigns GET Error:", error);
     res.status(500).json({ message: 'Server Error loading campaigns' });
   }
 });
-
 // GET SPECIFIC CAMPAIGN details
 router.get('/:id', async (req, res) => {
   try {
     const [campaigns] = await db.query('SELECT * FROM campaigns WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
     if (campaigns.length === 0) return res.status(404).json({ message: 'Campaign not found' });
-    
+
     // Join responses into the leads extraction
     const [leads] = await db.query(`
       SELECT l.*, cl.status, r.message as response_message, r.created_at as response_date 
@@ -92,7 +91,7 @@ router.post('/', async (req, res) => {
 
     const [result] = await connection.query(
       'INSERT INTO campaigns (user_id, name, template, tone) VALUES (?, ?, ?, ?)',
-      [req.user.id, name, template || '', tone || 'formal']
+      [req.user.id, name, template || '', tone || 'formal']   // Make sure it's using req.user.id
     );
 
     const campaignId = result.insertId;
@@ -123,7 +122,7 @@ router.post('/', async (req, res) => {
 // BACKGROUND OUTREACH WORKER
 async function processCampaignEmails(campaignId, userId, userTemplate, tone, leadIds) {
   console.log(`Campaign ${campaignId}: Starting Advanced AI background job for ${leadIds.length} leads. Tone: ${tone}`);
-  
+
   for (const leadId of leadIds) {
     try {
       const [leads] = await db.query('SELECT * FROM leads WHERE id = ? AND user_id = ?', [leadId, userId]);
@@ -157,7 +156,7 @@ Instructions:
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: 'mistral', prompt: engineeredPrompt, stream: false })
         });
-        
+
         if (ollamaRes.ok) {
           const data = await ollamaRes.json();
           aiOutput = data.response;
@@ -179,7 +178,7 @@ Instructions:
       await db.query('UPDATE campaign_leads SET status = ? WHERE campaign_id = ? AND lead_id = ?', ['failed', campaignId, leadId]);
     }
   }
-  
+
   console.log(`Campaign ${campaignId}: AI Worker fully completed execution.`);
 }
 
